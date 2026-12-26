@@ -28,8 +28,10 @@ Accepted scope:
   snapshot, directly after liveness, and again 60 seconds later. A service
   counts as working before the update when systemd reports it active.
 - A service that worked before is broken when, at the last read, it is stopped
-  or absent, failed, still starting, or in a restart loop (`auto-restart`, or a
-  restart counter that grew between the two later reads). Services that did not
+  or absent, failed, still starting, or restarting by itself: in `auto-restart`,
+  or with a restart counter that grew between the two later reads. A counter
+  that dropped between them was reset in between, so a value above zero also
+  counts as an automatic restart; a drop to zero does not. Services that did not
   work before the update, and services that are new, are not judged.
 - When every previously working service still works, the snapshot is deleted
   exactly as before. Otherwise Update ends `FAILED` with outcome
