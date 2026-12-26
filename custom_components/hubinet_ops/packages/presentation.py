@@ -13,6 +13,7 @@ from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.translation import async_get_cached_translations
 
 from .models import (
+    BrokenService,
     PackageScanRecord,
     PackageUpdateOutcome,
     PackageUpdateRecord,
@@ -30,7 +31,13 @@ _REASON_KEYS = {
     PackageUpdateOutcome.MUTATION_UNCERTAIN: "package_update_reason_mutation_uncertain",
     PackageUpdateOutcome.GUEST_UNAVAILABLE: "package_update_reason_guest_unavailable",
     PackageUpdateOutcome.LIVENESS_FAILED: "package_update_reason_liveness_failed",
+    PackageUpdateOutcome.SERVICES_FAILED: "package_update_reason_services_failed",
+    PackageUpdateOutcome.SERVICE_CHECK_FAILED: "package_update_reason_service_check_failed",
 }
+_SERVICE_OUTCOMES = frozenset(
+    {PackageUpdateOutcome.SERVICES_FAILED, PackageUpdateOutcome.SERVICE_CHECK_FAILED}
+)
+_MAX_SHOWN_SERVICES = 10
 
 
 def escape_markdown_cell(value: object) -> str:
@@ -60,6 +67,22 @@ def _translate(hass: HomeAssistant, key: str, **placeholders: str) -> str:
         except (IndexError, KeyError, ValueError):
             continue
     return key
+
+
+def _render_broken_services(
+    hass: HomeAssistant, services: tuple[BrokenService, ...]
+) -> str:
+    """Name a bounded number of broken services and what is wrong with each."""
+    # Unit names were validated by the transport, so a code span is safe.
+    shown = ", ".join(
+        f"`{service.unit}` ({_translate(hass, f'package_service_{service.fault}')})"
+        for service in services[:_MAX_SHOWN_SERVICES]
+    )
+    if (remaining := len(services) - _MAX_SHOWN_SERVICES) > 0:
+        return _translate(
+            hass, "package_service_more", shown=shown, remaining=str(remaining)
+        )
+    return shown
 
 
 def _notification_id(kind: str, node: str, vmid: int) -> str:
@@ -210,11 +233,30 @@ def notify_update_complete(
             retained = _translate(
                 hass, "package_update_no_retained_snapshot_detail"
             )
-        placeholders = {
-            **target,
-            "reason": _translate(hass, reason_key),
-            "retained": retained,
-        }
+        if (
+            record.outcome is PackageUpdateOutcome.SERVICE_CHECK_FAILED
+            and record.changed_package_count is None
+        ):
+            reason_key = "package_update_reason_service_check_failed_before"
+        reason = _translate(hass, reason_key)
+        if record.broken_services:
+            reason = _translate(
+                hass,
+                "package_update_reason_services_failed_named",
+                services=_render_broken_services(hass, record.broken_services),
+            )
+        if (
+            record.outcome in _SERVICE_OUTCOMES
+            and record.snapshot_retained
+            and record.snapshot_name is not None
+        ):
+            # Translations are returned without their final period.
+            retained = f"{retained}. " + _translate(
+                hass,
+                "package_update_restore_detail",
+                snapshot=escape_markdown_cell(record.snapshot_name),
+            )
+        placeholders = {**target, "reason": reason, "retained": retained}
     persistent_notification.async_create(
         hass,
         _translate(hass, key, **placeholders),

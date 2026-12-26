@@ -4,8 +4,8 @@
 set -eu
 
 main() {
-  RELEASE_VERSION="2026.9.1.25"
-  HELPER_SHA256="debe2bf386fdd9becb3ca7adcb4eec8e6ea5d5c512d06ef052366afd8be955e8"
+  RELEASE_VERSION="2026.9.1.26"
+  HELPER_SHA256="0fda08136338bfa5ebba374d522a89ff58233ddfcb4e7129783ecec83db7597c"
   REPOSITORY="shockwave9315/hubinet-ops-next"
   HELPER_URL="https://raw.githubusercontent.com/${REPOSITORY}/${RELEASE_VERSION}/deploy/hubinet-package-scan-helper.py"
   BOOTSTRAP_URL="https://raw.githubusercontent.com/${REPOSITORY}/${RELEASE_VERSION}/deploy/bootstrap-proxmox.sh"

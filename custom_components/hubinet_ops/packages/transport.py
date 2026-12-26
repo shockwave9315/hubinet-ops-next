@@ -14,6 +14,7 @@ import asyncssh
 from homeassistant.core import HomeAssistant
 
 from .models import (
+    GuestService,
     HealthDpkgState,
     HealthReason,
     PackageHealthError,
@@ -48,6 +49,7 @@ OPERATION_PLAN_AUTOREMOVE = "plan_autoremove"
 OPERATION_AUTOREMOVE_PACKAGES = "autoremove_packages"
 OPERATION_PING = "ping"
 OPERATION_CHECK_HEALTH = "check_health"
+OPERATION_CHECK_SERVICES = "check_services"
 
 _NODE_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.-]{0,62}")
 _MAX_REQUEST_BYTES = 1024
@@ -63,6 +65,11 @@ PROBE_TIMEOUT_SECONDS = 30.0
 # block same-VMID Scan/Update/Autoremove/Health on scan-sized bounds; this
 # transport bound stays well above that helper deadline.
 HEALTH_TRANSPORT_TIMEOUT_SECONDS = 90.0
+# Above the helper's own 60-second check_services deadline.
+SERVICES_TRANSPORT_TIMEOUT_SECONDS = 90.0
+_SERVICE_KEYS = frozenset({"unit", "active_state", "sub_state", "restarts"})
+_SERVICE_UNIT_RE = re.compile(r"[A-Za-z0-9:_.\\@-]{1,247}\.service")
+_SERVICE_STATE_RE = re.compile(r"[a-z][a-z-]{0,39}")
 _HEALTH_EVIDENCE_KEYS = frozenset(
     {
         "guest_exec",
@@ -481,6 +488,24 @@ class AsyncSSHPackageTransport:
             )
         return True
 
+    async def async_check_services(
+        self, expected_node: str, vmid: int
+    ) -> dict[str, GuestService]:
+        """Return the state of every loaded systemd service in one LXC."""
+        payload = await self._async_update_request(
+            expected_node,
+            vmid,
+            OPERATION_CHECK_SERVICES,
+            timeout=SERVICES_TRANSPORT_TIMEOUT_SECONDS,
+            timeout_outcome=PackageUpdateOutcome.SERVICE_CHECK_FAILED,
+            connection_outcome=PackageUpdateOutcome.SERVICE_CHECK_FAILED,
+        )
+        return _parse_services(
+            _parse_update_response(
+                payload, expected_node, vmid, OPERATION_CHECK_SERVICES
+            )
+        )
+
     async def async_check_health(
         self, expected_node: str, vmid: int
     ) -> PackageHealthOutcome:
@@ -878,6 +903,38 @@ def _parse_health_response(
     )
 
 
+def _parse_services(evidence: Mapping[str, Any]) -> dict[str, GuestService]:
+    """Strictly validate one complete, non-empty guest service list."""
+    malformed = PackageUpdateError(
+        PackageUpdateOutcome.SERVICE_CHECK_FAILED,
+        "package helper returned malformed service evidence",
+    )
+    rows = evidence.get("services")
+    if set(evidence) != {"services"} or not isinstance(rows, list) or not rows:
+        raise malformed
+    services: dict[str, GuestService] = {}
+    for row in rows:
+        if not isinstance(row, Mapping) or set(row) != _SERVICE_KEYS:
+            raise malformed
+        unit = row["unit"]
+        states = (row["active_state"], row["sub_state"])
+        restarts = row["restarts"]
+        if (
+            not isinstance(unit, str)
+            or not _SERVICE_UNIT_RE.fullmatch(unit)
+            or unit in services
+            or not all(
+                isinstance(state, str) and _SERVICE_STATE_RE.fullmatch(state)
+                for state in states
+            )
+            or type(restarts) is not int
+            or restarts < 0
+        ):
+            raise malformed
+        services[unit] = GuestService(*states, restarts)
+    return services
+
+
 def _parse_update_response(
     payload: Any,
     expected_node: str,
@@ -926,10 +983,12 @@ def _parse_update_response(
         classification = (
             error.get("classification") if isinstance(error, Mapping) else None
         )
-        if classification == "package_manager_busy":
-            outcome = PackageUpdateOutcome.PACKAGE_MANAGER_BUSY
-        elif classification in {"guest_unavailable", "identity_mismatch"}:
+        if classification in {"guest_unavailable", "identity_mismatch"}:
             outcome = PackageUpdateOutcome.GUEST_UNAVAILABLE
+        elif expected_operation == OPERATION_CHECK_SERVICES:
+            outcome = PackageUpdateOutcome.SERVICE_CHECK_FAILED
+        elif classification == "package_manager_busy":
+            outcome = PackageUpdateOutcome.PACKAGE_MANAGER_BUSY
         elif expected_operation in {
             OPERATION_PLAN_PACKAGES,
             OPERATION_PLAN_AUTOREMOVE,
@@ -954,6 +1013,8 @@ def _parse_update_response(
             else (
                 PackageUpdateOutcome.LIVENESS_FAILED
                 if expected_operation == OPERATION_PING
+                else PackageUpdateOutcome.SERVICE_CHECK_FAILED
+                if expected_operation == OPERATION_CHECK_SERVICES
                 else PackageUpdateOutcome.MUTATION_UNCERTAIN
             )
         )

@@ -12,6 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.hubinet_ops.packages.manager import PackageManager
 from custom_components.hubinet_ops.packages.models import (
+    GuestService,
     HealthDpkgState,
     HealthState,
     PackageHealthEvidence,
@@ -133,6 +134,12 @@ class CleanupTransport:
         if isinstance(self.autoremove_result, PackageUpdateError):
             raise self.autoremove_result
         return self.autoremove_result
+
+    async def async_check_services(
+        self, expected_node: str, vmid: int
+    ) -> dict[str, GuestService]:
+        """Return one steadily working service around every update."""
+        return {"ssh.service": GuestService("active", "running", 0)}
 
     async def async_ping(self, expected_node: str, vmid: int) -> bool:
         result = self.ping_results.popleft()

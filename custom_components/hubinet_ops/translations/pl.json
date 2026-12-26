@@ -677,6 +677,36 @@
     "package_update_reason_liveness_failed": {
       "message": "LXC nie odpowiedział na ogólną kontrolę działania"
     },
+    "package_update_reason_services_failed": {
+      "message": "pakiety zaktualizowano, ale usługi, które wcześniej działały, już nie działają"
+    },
+    "package_update_reason_services_failed_named": {
+      "message": "pakiety zaktualizowano, ale usługi, które wcześniej działały, już nie działają: {services}"
+    },
+    "package_update_reason_service_check_failed": {
+      "message": "pakiety zaktualizowano, ale potem nie udało się sprawdzić usług w LXC"
+    },
+    "package_update_reason_service_check_failed_before": {
+      "message": "nie udało się sprawdzić usług w LXC przed aktualizacją, więc nie zmieniono żadnego pakietu"
+    },
+    "package_update_restore_detail": {
+      "message": "Aby wrócić, otwórz stronę urządzenia LXC, wybierz {snapshot} w polu Snapshot do przywrócenia i naciśnij Przywróć. Przywrócenie usuwa dane zapisane po utworzeniu snapshota na objętych nim wolumenach LXC."
+    },
+    "package_service_stopped": {
+      "message": "zatrzymana"
+    },
+    "package_service_failed": {
+      "message": "błąd"
+    },
+    "package_service_starting": {
+      "message": "wciąż się uruchamia"
+    },
+    "package_service_restarting": {
+      "message": "restartuje się sama"
+    },
+    "package_service_more": {
+      "message": "{shown} i jeszcze {remaining}"
+    },
     "package_cleanup_notification_title": {
       "message": "Czyszczenie nieużywanych pakietów"
     },

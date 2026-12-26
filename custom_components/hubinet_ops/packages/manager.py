@@ -13,6 +13,7 @@ from homeassistant.core import HomeAssistant, callback
 
 from .models import (
     CleanupEvidence,
+    GuestService,
     HealthCheckStatus,
     HealthReason,
     HealthSource,
@@ -31,6 +32,7 @@ from .models import (
     PackageUpdateStatus,
     PendingPackage,
     RemovablePackage,
+    find_broken_services,
 )
 from .parser import ParsedAptSimulation, ParsedAutoremoveSimulation
 from .snapshots import (
@@ -49,6 +51,9 @@ _MAX_GLOBAL_SCANS = 2
 _MAX_ERROR_MESSAGE_LENGTH = 500
 _SCAN_TOKEN_BYTES = 16
 _LIVENESS_RETRY_SECONDS = 3.0
+_SERVICE_READ_RETRY_SECONDS = 3.0
+# Long enough for a slow restart loop (RestartSec of tens of seconds) to show.
+_SERVICE_SETTLE_SECONDS = 60.0
 
 type ProxmoxGetter = Callable[[], Any]
 type Sleeper = Callable[[float], Awaitable[None]]
@@ -201,6 +206,11 @@ class PackageTransport(Protocol):
 
     async def async_ping(self, expected_node: str, vmid: int) -> bool:
         """Return whether the fixed guest liveness command succeeded."""
+
+    async def async_check_services(
+        self, expected_node: str, vmid: int
+    ) -> Mapping[str, GuestService]:
+        """Return the state of every loaded systemd service."""
 
     async def async_check_health(
         self, expected_node: str, vmid: int
@@ -798,7 +808,7 @@ class PackageManager:
         reviewed_plan: tuple[tuple[str, str, str, str], ...],
         own_record: PackageUpdateRecord,
     ) -> None:
-        """Run the accepted plan/snapshot/mutation/sanity/liveness lifecycle."""
+        """Run the accepted plan/snapshot/mutation/liveness/service lifecycle."""
         snapshot_name: str | None = None
         snapshot_started = False
         snapshot_submitted = False
@@ -811,6 +821,7 @@ class PackageManager:
                     self._transport.async_plan(node, vmid)
                 )
                 _require_plan_unchanged(fresh, reviewed_plan)
+                services_before = await self._async_read_services(node, vmid)
 
                 proxmox = self._proxmox_getter()
                 if not own_record.snapshot_skipped:
@@ -849,6 +860,7 @@ class PackageManager:
                 changed_count = changed_package_count(mutation)
 
                 await self._async_require_liveness(proxmox, node, vmid)
+                await self._async_require_services(node, vmid, services_before)
 
                 outcome = PackageUpdateRecord(
                     status=PackageUpdateStatus.SUCCESS,
@@ -890,8 +902,11 @@ class PackageManager:
                     PackageUpdateOutcome.GUEST_UNAVAILABLE,
                     PackageUpdateOutcome.LIVENESS_FAILED,
                 }
+                else True
+                if err.outcome is PackageUpdateOutcome.SERVICES_FAILED
                 else None,
                 changed_package_count=changed_count,
+                broken_services=err.broken_services,
                 error_message=str(err)[:_MAX_ERROR_MESSAGE_LENGTH],
             )
         except SnapshotError as err:
@@ -1285,6 +1300,44 @@ class PackageManager:
             PackageUpdateOutcome.LIVENESS_FAILED,
             "LXC did not answer the package-update liveness probe",
         )
+
+    async def _async_read_services(
+        self, node: str, vmid: int
+    ) -> Mapping[str, GuestService]:
+        """Read guest services with one bounded retry of a transient failure."""
+        try:
+            return await self._async_transport(
+                self._transport.async_check_services(node, vmid)
+            )
+        except PackageUpdateError as err:
+            if err.outcome is PackageUpdateOutcome.HELPER_OUTDATED:
+                raise
+        await self._sleep(_SERVICE_READ_RETRY_SECONDS)
+        return await self._async_transport(
+            self._transport.async_check_services(node, vmid)
+        )
+
+    async def _async_require_services(
+        self, node: str, vmid: int, before: Mapping[str, GuestService]
+    ) -> None:
+        """Require every service that worked before the update to still work."""
+        try:
+            after = await self._async_read_services(node, vmid)
+            await self._sleep(_SERVICE_SETTLE_SECONDS)
+            settled = await self._async_read_services(node, vmid)
+        except PackageUpdateError as err:
+            # The packages did change, so whatever the cause, this must never
+            # read as an update that did not run.
+            raise PackageUpdateError(
+                PackageUpdateOutcome.SERVICE_CHECK_FAILED,
+                f"LXC services could not be checked after the update: {err.outcome}",
+            ) from err
+        if broken := find_broken_services(before, after, settled):
+            raise PackageUpdateError(
+                PackageUpdateOutcome.SERVICES_FAILED,
+                "LXC services that worked before the package update no longer work",
+                broken,
+            )
 
     @callback
     def _finish_update(

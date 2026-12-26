@@ -18,7 +18,7 @@ import time
 from typing import Any
 
 PROTOCOL_VERSION = 1
-HELPER_VERSION = 5
+HELPER_VERSION = 6
 OPERATION_PROBE = "probe"
 OPERATION_SCAN_PACKAGES = "scan_packages"
 OPERATION_PLAN_PACKAGES = "plan_packages"
@@ -27,6 +27,7 @@ OPERATION_PLAN_AUTOREMOVE = "plan_autoremove"
 OPERATION_AUTOREMOVE_PACKAGES = "autoremove_packages"
 OPERATION_PING = "ping"
 OPERATION_CHECK_HEALTH = "check_health"
+OPERATION_CHECK_SERVICES = "check_services"
 # Retained as a compatibility alias for existing helper tests/importers.
 OPERATION = OPERATION_SCAN_PACKAGES
 
@@ -40,6 +41,8 @@ PING_OPERATION_TIMEOUT_SECONDS = 30.0
 PING_COMMAND_TIMEOUT_SECONDS = 10.0
 HEALTH_OPERATION_TIMEOUT_SECONDS = 60.0
 HEALTH_COMMAND_TIMEOUT_SECONDS = 20.0
+SERVICES_OPERATION_TIMEOUT_SECONDS = 60.0
+SERVICES_COMMAND_TIMEOUT_SECONDS = 20.0
 LOCK_DIRECTORY = "/run/lock"
 PVE_LOCAL_NODE_LINK = "/etc/pve/local"
 PVE_LOCAL_NODE_PREFIX = "/etc/pve/nodes/"
@@ -184,6 +187,24 @@ APT_AUTOREMOVE_MUTATION_COMMAND = (
     "autoremove",
     *APT_CLEANUP_OPTIONS,
 )
+# ``--all`` keeps inactive units in the glob match; the glob form also works on
+# systemd versions where ``show --type=service`` describes only the manager.
+SERVICES_COMMAND = (
+    "env",
+    "LC_ALL=C",
+    "systemctl",
+    "show",
+    "--all",
+    "--no-pager",
+    "--property=Id,ActiveState,SubState,NRestarts",
+    "*.service",
+)
+SERVICES_MAX_OUTPUT_BYTES = 1024 * 1024
+SERVICES_MAX_COUNT = 2000
+SERVICE_UNIT_RE = re.compile(r"[A-Za-z0-9:_.\\@-]{1,247}\.service")
+SERVICE_STATE_RE = re.compile(r"[a-z][a-z-]{0,39}")
+SERVICE_RESTARTS_RE = re.compile(r"[0-9]{1,10}")
+
 INVENTORY_COMMAND = (
     "env",
     "LC_ALL=C",
@@ -393,6 +414,7 @@ def validate_request(payload: Any) -> tuple[str, str | None, int | None]:
         OPERATION_AUTOREMOVE_PACKAGES,
         OPERATION_PING,
         OPERATION_CHECK_HEALTH,
+        OPERATION_CHECK_SERVICES,
     }:
         raise RequestError("unknown host-control operation")
     if set(payload) != {"protocol_version", "operation", "target"}:
@@ -990,6 +1012,61 @@ def _check_health(
     }
 
 
+def _parse_services(text: str) -> list[dict[str, Any]]:
+    """Parse blank-line separated ``systemctl show`` blocks into bounded rows."""
+    services: dict[str, dict[str, Any]] = {}
+    for block in text.split("\n\n"):
+        lines = [line for line in block.splitlines() if line]
+        if not lines:
+            continue
+        fields = dict(line.partition("=")[::2] for line in lines)
+        if len(fields) != len(lines) or set(fields) != {
+            "Id",
+            "ActiveState",
+            "SubState",
+            "NRestarts",
+        }:
+            raise ScanError("malformed_evidence", "guest service list is malformed")
+        unit = fields["Id"]
+        if (
+            not SERVICE_UNIT_RE.fullmatch(unit)
+            or not SERVICE_STATE_RE.fullmatch(fields["ActiveState"])
+            or not SERVICE_STATE_RE.fullmatch(fields["SubState"])
+            or not SERVICE_RESTARTS_RE.fullmatch(fields["NRestarts"])
+            or unit in services
+        ):
+            raise ScanError("malformed_evidence", "guest service list is malformed")
+        services[unit] = {
+            "unit": unit,
+            "active_state": fields["ActiveState"],
+            "sub_state": fields["SubState"],
+            "restarts": int(fields["NRestarts"]),
+        }
+    if not services or len(services) > SERVICES_MAX_COUNT:
+        raise ScanError("malformed_evidence", "guest service list is out of bounds")
+    return list(services.values())
+
+
+def _check_services(
+    expected_node: str, vmid: int, runner: Runner, deadline: OperationDeadline
+) -> dict[str, Any]:
+    """Read the state of every loaded systemd service without changing any."""
+    _validate_local_node(expected_node, runner, deadline)
+    _validate_target(vmid, runner, deadline)
+    result = _guest_command(
+        runner,
+        deadline,
+        vmid,
+        SERVICES_COMMAND,
+        max_output=SERVICES_MAX_OUTPUT_BYTES,
+        command_timeout=SERVICES_COMMAND_TIMEOUT_SECONDS,
+    )
+    text, _ = _decode(result)
+    if result.returncode != 0:
+        raise ScanError("execution_failed", "guest services could not be read")
+    return {"services": _parse_services(text)}
+
+
 def _scan(
     expected_node: str, vmid: int, runner: Runner, deadline: OperationDeadline
 ) -> dict[str, Any]:
@@ -1088,6 +1165,8 @@ def handle_request(
         operation_timeout = PING_OPERATION_TIMEOUT_SECONDS
     elif operation == OPERATION_CHECK_HEALTH:
         operation_timeout = HEALTH_OPERATION_TIMEOUT_SECONDS
+    elif operation == OPERATION_CHECK_SERVICES:
+        operation_timeout = SERVICES_OPERATION_TIMEOUT_SECONDS
     else:
         operation_timeout = OPERATION_TIMEOUT_SECONDS
     deadline = OperationDeadline(clock(), operation_timeout, clock)
@@ -1129,6 +1208,8 @@ def handle_request(
                 evidence = _autoremove_packages(expected_node, vmid, runner, deadline)
             elif operation == OPERATION_CHECK_HEALTH:
                 evidence = _check_health(expected_node, vmid, runner, deadline)
+            elif operation == OPERATION_CHECK_SERVICES:
+                evidence = _check_services(expected_node, vmid, runner, deadline)
             else:
                 evidence = _ping(expected_node, vmid, runner, deadline)
     except ScanError as err:
@@ -1186,6 +1267,7 @@ def main() -> int:
                     OPERATION_AUTOREMOVE_PACKAGES,
                     OPERATION_PING,
                     OPERATION_CHECK_HEALTH,
+                    OPERATION_CHECK_SERVICES,
                 }:
                     failure_operation = payload["operation"]
                 response = handle_request(payload)
