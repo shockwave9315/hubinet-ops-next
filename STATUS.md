@@ -935,20 +935,20 @@ Scan All remains.
 - Helper v6 (`check_services`), protocol v1. Hosts with an older helper get the
   existing Repairs issue; Update there stops with `helper_outdated` before the
   snapshot and any mutation until the shown bootstrap command is run.
-- Release metadata is prepared for `2026.9.1.26` (manifest,
-  `INTEGRATION_VERSION`, bootstrap `RELEASE_VERSION` and helper hash, README card
-  URL). The tag must exist before the integration is deployed, because the
-  Repairs command downloads from it.
+- Merged in PR #37 (main `2ebcd8c`); the `2026.9.1.26` tag and GitHub release
+  exist and the Repairs command downloads from that tag.
 - Validation: **1158 Python tests, 124 Node tests, 229 snapshots**, plus
   repository Ruff; the parser and classifier were also run against real systemd
-  257 restart loops on the development machine. Not yet exercised through
-  `pct exec` on a live PVE host.
+  257 restart loops on the development machine.
+- Live run on 2026-12-26: the Repairs issue appeared with helper v5 and cleared
+  after bootstrap. One owner-approved Update of a single data-only package in a
+  Debian 13 LXC read the services before the change, about 4 seconds after it and
+  61 seconds after that, then ended as `success` with no retained snapshot. A
+  broken service (`services_failed`) has not been exercised on a live PVE host.
 
 ## Next
 
-Nothing is in progress. The post-update service check awaits its `2026.9.1.26`
-tag and a first run on a live PVE host; everything before it is released through
-`2026.9.1.25`. Known and not yet addressed: cancelling an Update after the
+Nothing is in progress; everything is released through `2026.9.1.26`. Known and not yet addressed: cancelling an Update after the
 snapshot `DELETE` was submitted may still report that snapshot as retained. Open owner decisions: adopt upstream's
 `is_granted` semantics (PVE value `0` means granted but not propagated; the fork
 treats it as denied; it does not affect guided hosts because their root ACL
