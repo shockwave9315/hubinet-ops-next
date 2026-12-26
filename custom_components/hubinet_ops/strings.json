@@ -690,7 +690,7 @@
       "message": "the LXC services could not be checked before the update, so no package was changed"
     },
     "package_update_restore_detail": {
-      "message": "To go back, open the LXC device page, choose {snapshot} in Snapshot to restore, and press Restore. Restoring discards everything written in the LXC after the snapshot was taken."
+      "message": "To go back, open the LXC device page, choose {snapshot} in Snapshot to restore, and press Restore. Restoring discards data written after the snapshot to the LXC volumes it covers."
     },
     "package_service_stopped": {
       "message": "stopped"
@@ -702,7 +702,7 @@
       "message": "still starting"
     },
     "package_service_restarting": {
-      "message": "restarting in a loop"
+      "message": "restarting by itself"
     },
     "package_service_more": {
       "message": "{shown}, and {remaining} more"

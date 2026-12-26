@@ -690,7 +690,7 @@
       "message": "nie udało się sprawdzić usług w LXC przed aktualizacją, więc nie zmieniono żadnego pakietu"
     },
     "package_update_restore_detail": {
-      "message": "Aby wrócić, otwórz stronę urządzenia LXC, wybierz {snapshot} w polu Snapshot do przywrócenia i naciśnij Przywróć. Przywrócenie usuwa wszystko, co zapisano w LXC po utworzeniu snapshota."
+      "message": "Aby wrócić, otwórz stronę urządzenia LXC, wybierz {snapshot} w polu Snapshot do przywrócenia i naciśnij Przywróć. Przywrócenie usuwa dane zapisane po utworzeniu snapshota na objętych nim wolumenach LXC."
     },
     "package_service_stopped": {
       "message": "zatrzymana"
@@ -702,7 +702,7 @@
       "message": "wciąż się uruchamia"
     },
     "package_service_restarting": {
-      "message": "restartuje się w pętli"
+      "message": "restartuje się sama"
     },
     "package_service_more": {
       "message": "{shown} i jeszcze {remaining}"

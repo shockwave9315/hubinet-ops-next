@@ -113,6 +113,16 @@ def test_restart_counter_reset_by_the_update_is_not_a_loop() -> None:
     assert find_broken_services(before, {UNIT: RUNNING}, {UNIT: RUNNING}) == ()
 
 
+@pytest.mark.parametrize(("restarts", "broken"), [(0, False), (2, True), (8, False)])
+def test_counter_reset_between_the_later_reads_cannot_hide_a_loop(
+    restarts: int, broken: bool
+) -> None:
+    """After a reset, a nonzero counter still proves automatic restarts."""
+    after = {UNIT: GuestService("active", "running", 8)}
+    settled = {UNIT: GuestService("active", "running", restarts)}
+    assert bool(find_broken_services({UNIT: RUNNING}, after, settled)) is broken
+
+
 # ---------------------------------------------------------------------------
 # UPDATE LIFECYCLE
 # ---------------------------------------------------------------------------
@@ -180,20 +190,32 @@ async def test_suricata_restart_loop_retains_the_snapshot(
     assert manager.health_record("pve1", 200).check_status is HealthCheckStatus.NEVER
 
 
+@pytest.mark.parametrize(
+    "cause",
+    [
+        PackageUpdateOutcome.SERVICE_CHECK_FAILED,
+        # Even these answers must not hide that the packages were updated.
+        PackageUpdateOutcome.HELPER_OUTDATED,
+        PackageUpdateOutcome.GUEST_UNAVAILABLE,
+    ],
+)
 @pytest.mark.parametrize("failing_read", [1, 2])
 async def test_unreadable_services_after_the_update_retain_the_snapshot(
-    hass: HomeAssistant, mock_config_entry: MockConfigEntry, failing_read: int
+    hass: HomeAssistant,
+    mock_config_entry: MockConfigEntry,
+    failing_read: int,
+    cause: PackageUpdateOutcome,
 ) -> None:
     """Unknown service state never authorizes deleting the only way back."""
     transport = UpdateTransport()
     good = {UNIT: RUNNING}
-    # Even an outdated-helper answer must not claim that nothing was changed.
-    transport.service_reads = [good] * failing_read + [
-        _error(PackageUpdateOutcome.HELPER_OUTDATED)
-    ]
+    transport.service_reads = [good] * failing_read + [_error(cause)]
     record, _create, delete, _ = await _run_update(hass, mock_config_entry, transport)
     assert record.status is PackageUpdateStatus.FAILED
     assert record.outcome is PackageUpdateOutcome.SERVICE_CHECK_FAILED
+    assert str(cause) in record.error_message
+    # The guest may have stopped since its last PONG, so claim neither state.
+    assert record.liveness is None
     assert record.snapshot_retained is True
     assert record.changed_package_count == 2
     delete.assert_not_awaited()
@@ -328,10 +350,10 @@ async def test_notification_names_services_and_explains_the_way_back(
             ),
         ),
     )
-    assert "`suricata.service` (restarting in a loop), `web.service` (stopped)" in message
+    assert "`suricata.service` (restarting by itself), `web.service` (stopped)" in message
     assert f"retained as {SNAPSHOT}" in message
     assert f"choose {SNAPSHOT} in Snapshot to restore, and press Restore" in message
-    assert "discards everything written" in message
+    assert "discards data written after the snapshot" in message
 
     message = _message(
         hass,

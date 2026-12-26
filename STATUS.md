@@ -926,8 +926,8 @@ Scan All remains.
 
 - Architecture: **ACCEPTED BY OWNER on 2026-12-26**, before runtime
   implementation; see
-  [ARCHITECTURE.md](ARCHITECTURE.md#post-update-service-check-before-snapshot-deletion-2026919126).
-- Implementation: **IMPLEMENTED** on `feat/post-update-service-check`. Update
+  [ARCHITECTURE.md](ARCHITECTURE.md#post-update-service-check-before-snapshot-deletion-20269126).
+- Implementation: **IMPLEMENTED**. Update
   reads systemd services before the snapshot, right after liveness, and 60
   seconds later; a service that worked before and is now stopped, failed, still
   starting, or in a restart loop ends the attempt as `services_failed` and
@@ -939,16 +939,17 @@ Scan All remains.
   `INTEGRATION_VERSION`, bootstrap `RELEASE_VERSION` and helper hash, README card
   URL). The tag must exist before the integration is deployed, because the
   Repairs command downloads from it.
-- Validation: **1151 Python tests, 124 Node tests, 229 snapshots**, plus
+- Validation: **1158 Python tests, 124 Node tests, 229 snapshots**, plus
   repository Ruff; the parser and classifier were also run against real systemd
   257 restart loops on the development machine. Not yet exercised through
   `pct exec` on a live PVE host.
 
 ## Next
 
-The post-update service check is ready for review and is not merged or released.
-The A/B/C/D stage (PR #26) and everything after it are merged and released
-through `2026.9.1.25`. Open owner decisions: adopt upstream's
+Nothing is in progress. The post-update service check awaits its `2026.9.1.26`
+tag and a first run on a live PVE host; everything before it is released through
+`2026.9.1.25`. Known and not yet addressed: cancelling an Update after the
+snapshot `DELETE` was submitted may still report that snapshot as retained. Open owner decisions: adopt upstream's
 `is_granted` semantics (PVE value `0` means granted but not propagated; the fork
 treats it as denied; it does not affect guided hosts because their root ACL
 propagates, and it needs a live PVE check); the narrower `Sys.Modify` role with

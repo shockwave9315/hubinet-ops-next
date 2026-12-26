@@ -814,7 +814,6 @@ class PackageManager:
         snapshot_submitted = False
         snapshot_ready = False
         mutation_started = False
-        answered = False
         changed_count: int | None = None
         try:
             async with self._update_slot:
@@ -861,7 +860,6 @@ class PackageManager:
                 changed_count = changed_package_count(mutation)
 
                 await self._async_require_liveness(proxmox, node, vmid)
-                answered = True
                 await self._async_require_services(node, vmid, services_before)
 
                 outcome = PackageUpdateRecord(
@@ -905,7 +903,7 @@ class PackageManager:
                     PackageUpdateOutcome.LIVENESS_FAILED,
                 }
                 else True
-                if answered
+                if err.outcome is PackageUpdateOutcome.SERVICES_FAILED
                 else None,
                 changed_package_count=changed_count,
                 broken_services=err.broken_services,
@@ -1328,12 +1326,11 @@ class PackageManager:
             await self._sleep(_SERVICE_SETTLE_SECONDS)
             settled = await self._async_read_services(node, vmid)
         except PackageUpdateError as err:
-            if err.outcome is PackageUpdateOutcome.GUEST_UNAVAILABLE:
-                raise
-            # The packages did change, so this must never read as "did not run".
+            # The packages did change, so whatever the cause, this must never
+            # read as an update that did not run.
             raise PackageUpdateError(
                 PackageUpdateOutcome.SERVICE_CHECK_FAILED,
-                "LXC services could not be checked after the package update",
+                f"LXC services could not be checked after the update: {err.outcome}",
             ) from err
         if broken := find_broken_services(before, after, settled):
             raise PackageUpdateError(

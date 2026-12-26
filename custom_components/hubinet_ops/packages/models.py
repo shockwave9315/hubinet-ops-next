@@ -154,7 +154,8 @@ def find_broken_services(
     crash loop can look active at any single instant, so a restart counter that
     grew between those two reads is a loop even when the last state is active.
     The counter is not compared with ``before``: an update legitimately
-    restarts services, which resets it.
+    restarts services, which resets it. A counter that dropped between the two
+    later reads was reset in between, so any restart it shows happened since.
     """
     broken: list[BrokenService] = []
     for unit, previous in sorted(before.items()):
@@ -162,12 +163,13 @@ def find_broken_services(
             continue
         current = settled.get(unit)
         earlier = after.get(unit)
+        counted = earlier.restarts if earlier is not None else 0
         if current is None:
             fault = ServiceFault.STOPPED
         elif current.active_state == "failed":
             fault = ServiceFault.FAILED
         elif current.sub_state.startswith("auto-restart") or (
-            current.restarts > (earlier.restarts if earlier is not None else 0)
+            current.restarts > (counted if current.restarts >= counted else 0)
         ):
             fault = ServiceFault.RESTARTING
         elif current.working:

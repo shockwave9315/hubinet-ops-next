@@ -1897,7 +1897,7 @@ requires both native PVE LXC status `running` and the existing typed guest
 helper boundary returning PONG for fixed `/bin/true`, with one bounded retry.
 It checks no DNS, HTTP, port, network service, process, container runtime,
 database, log, or application-specific health. The separate
-[post-update service check](#post-update-service-check-before-snapshot-deletion-2026919126)
+[post-update service check](#post-update-service-check-before-snapshot-deletion-20269126)
 then compares systemd service states with the read taken before the snapshot.
 
 Mutation failure or timeout, uncertain transport outcome, dpkg sanity failure,
