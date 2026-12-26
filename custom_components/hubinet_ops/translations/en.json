@@ -677,6 +677,36 @@
     "package_update_reason_liveness_failed": {
       "message": "the LXC did not answer the generic liveness probe"
     },
+    "package_update_reason_services_failed": {
+      "message": "the packages were updated, but services that worked before no longer work"
+    },
+    "package_update_reason_services_failed_named": {
+      "message": "the packages were updated, but services that worked before no longer work: {services}"
+    },
+    "package_update_reason_service_check_failed": {
+      "message": "the packages were updated, but the LXC services could not be checked afterwards"
+    },
+    "package_update_reason_service_check_failed_before": {
+      "message": "the LXC services could not be checked before the update, so no package was changed"
+    },
+    "package_update_restore_detail": {
+      "message": "To go back, open the LXC device page, choose {snapshot} in Snapshot to restore, and press Restore. Restoring discards everything written in the LXC after the snapshot was taken."
+    },
+    "package_service_stopped": {
+      "message": "stopped"
+    },
+    "package_service_failed": {
+      "message": "failed"
+    },
+    "package_service_starting": {
+      "message": "still starting"
+    },
+    "package_service_restarting": {
+      "message": "restarting in a loop"
+    },
+    "package_service_more": {
+      "message": "{shown}, and {remaining} more"
+    },
     "package_cleanup_notification_title": {
       "message": "Unused package cleanup"
     },

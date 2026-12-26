@@ -911,7 +911,7 @@ with normal polling self-healing within approximately 300 seconds.
 On 2026-09-10, before implementation, the maintainer accepted helper-upgrade
 UX and explicit unused-package cleanup for the next release. Protocol v1
 remains the wire compatibility authority; helper v4 is the shipped helper (at
-the time; the current helper is v5).
+the time; the current helper is v6).
 Observed helper version is only operator-facing stale-helper evidence, never a
 global feature gate. Helper probing is one lifecycle-tracked, best-effort
 background observation and cannot delay or disable native Proxmox setup.
@@ -1796,6 +1796,7 @@ Scan pending packages
     -> native temporary snapshot
     -> fixed APT mutation and dpkg sanity
     -> native running status plus fixed /bin/true PONG
+    -> services that worked before still work (2026.9.1.26)
     -> delete that exact temporary snapshot
     -> truthful result notification
 ```
@@ -1895,13 +1896,16 @@ dpkg sanity. Generic liveness then
 requires both native PVE LXC status `running` and the existing typed guest
 helper boundary returning PONG for fixed `/bin/true`, with one bounded retry.
 It checks no DNS, HTTP, port, network service, process, container runtime,
-database, log, or application-specific health. That remains the future
-Post-update Health feature.
+database, log, or application-specific health. The separate
+[post-update service check](#post-update-service-check-before-snapshot-deletion-2026919126)
+then compares systemd service states with the read taken before the snapshot.
 
 Mutation failure or timeout, uncertain transport outcome, dpkg sanity failure,
-failed liveness, or interruption retains the safety snapshot and reports its
+failed liveness, a broken or unverifiable service, or interruption retains the
+safety snapshot and reports its
 exact name when known. There is no automatic rollback or automatic safety
-snapshot deletion on these paths. If mutation, dpkg sanity, and liveness all
+snapshot deletion on these paths. If mutation, dpkg sanity, liveness, and the
+service check all
 succeed but exact snapshot deletion cannot be confirmed, the package update
 remains `SUCCESS`; cleanup failure and the retained exact name are reported as
 separate facts.

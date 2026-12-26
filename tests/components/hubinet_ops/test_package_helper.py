@@ -545,7 +545,7 @@ def test_package_update_source_keeps_snapshot_and_recovery_out_of_helper() -> No
 
 
 def test_package_update_source_has_no_application_health_probes() -> None:
-    """The feature stops at native running state and fixed /bin/true PONG."""
+    """Only native state, the /bin/true PONG, and one fixed service read exist."""
     source = "\n".join(
         path.read_text().casefold()
         for path in (
@@ -558,12 +558,14 @@ def test_package_update_source_has_no_application_health_probes() -> None:
     for forbidden in (
         "curl",
         "wget",
-        "systemctl",
         "docker",
         "mqtt",
         "adguard",
     ):
         assert forbidden not in source
+    # The accepted post-update service check may read systemd, never change it.
+    assert source.count('"systemctl"') == 1
+    assert helper.SERVICES_COMMAND[2:4] == ("systemctl", "show")
 
 
 @pytest.mark.parametrize(("returncode", "ok"), [(0, True), (1, False)])

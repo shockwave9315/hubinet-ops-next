@@ -27,6 +27,7 @@ from custom_components.hubinet_ops.const import (
     ProxmoxPermission,
 )
 from custom_components.hubinet_ops.packages.models import (
+    GuestService,
     HealthDpkgState,
     HealthState,
     PackageHealthEvidence,
@@ -258,6 +259,18 @@ def package_transport_material(mock_config_entry: MockConfigEntry) -> Iterator[N
                     packages=(), not_upgraded_count=0
                 )
             ),
+        ),
+        # Every Update reads services and then waits; keep both harmless.
+        patch(
+            "custom_components.hubinet_ops.packages.transport."
+            "AsyncSSHPackageTransport.async_check_services",
+            AsyncMock(
+                return_value={"ssh.service": GuestService("active", "running", 0)}
+            ),
+        ),
+        patch(
+            "custom_components.hubinet_ops.packages.manager._SERVICE_SETTLE_SECONDS",
+            0,
         ),
         # Health may be triggered automatically right after a successful
         # Update/Autoremove; give every test a harmless default so an

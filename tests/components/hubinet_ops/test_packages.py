@@ -15,6 +15,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.hubinet_ops.packages.manager import PackageManager
 from custom_components.hubinet_ops.packages.models import (
+    GuestService,
     HealthCheckStatus,
     HealthDpkgState,
     HealthState,
@@ -988,6 +989,11 @@ class UpdateTransport:
         self.plan_release.set()
         self.update_calls = 0
         self.ping_results: list[bool | PackageUpdateError] = [True]
+        # Successive service reads; the last one repeats.
+        self.service_reads: list[dict[str, GuestService] | PackageUpdateError] = [
+            {"ssh.service": GuestService("active", "running", 0)}
+        ]
+        self.service_calls = 0
         self.health_calls = 0
         self.health_entered = asyncio.Event()
         self.health_release = asyncio.Event()
@@ -1044,6 +1050,16 @@ class UpdateTransport:
         if isinstance(self.mutation, PackageUpdateError):
             raise self.mutation
         return self.mutation
+
+    async def async_check_services(
+        self, expected_node: str, vmid: int
+    ) -> dict[str, GuestService]:
+        """Return or raise the next configured service read."""
+        result = self.service_reads[min(self.service_calls, len(self.service_reads) - 1)]
+        self.service_calls += 1
+        if isinstance(result, PackageUpdateError):
+            raise result
+        return result
 
     async def async_ping(self, expected_node: str, vmid: int) -> bool:
         """Return or raise the next fixed-command PONG outcome."""
@@ -1482,7 +1498,8 @@ async def test_liveness_retries_once_then_succeeds(
             "pve1", 200, target_is_running=True, snapshot_permission=True
         )
     assert manager.update_record("pve1", 200).liveness is True
-    sleep.assert_awaited_once_with(3.0)
+    # The liveness retry, then the wait before the final service read.
+    assert [item.args for item in sleep.await_args_list] == [(3.0,), (60.0,)]
 
 
 @pytest.mark.parametrize("native_running", [True, False])

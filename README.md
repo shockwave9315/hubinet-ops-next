@@ -141,7 +141,7 @@ YAML files:
 ```yaml
 lovelace:
   resources:
-    - url: /hubinet_ops_static/hubinet-ops-cards.js?v=2026.9.1.25
+    - url: /hubinet_ops_static/hubinet-ops-cards.js?v=2026.9.1.26
       type: module
 ```
 
@@ -205,6 +205,13 @@ Scan, and Update run on the first tap. Restore and Delete stay disabled until a
 snapshot is selected. When the latest Proxmox refresh failed, the card shows
 the orange no-data state and disables every action. Hold the card, or tap its
 header, to open the LXC device page (administrators) or the status details.
+
+**Services after an update.** Update remembers which services worked, waits about
+a minute after the packages are installed, and compares. The safety snapshot is
+deleted only when all of them still work. Otherwise the update is reported as
+failed, the snapshot stays, and the notification names the services and explains
+how to restore it. Nothing is rolled back automatically: restoring also discards
+data written after the snapshot.
 
 **Update without a snapshot ("Bez migawki").** When a current scan found
 updates, the full LXC card shows a second, red button beside **Aktualizuj**.

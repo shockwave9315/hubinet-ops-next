@@ -1,5 +1,6 @@
 """Typed package-scan state and evidence."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
@@ -43,6 +44,8 @@ class PackageUpdateOutcome(StrEnum):
     MUTATION_UNCERTAIN = "mutation_uncertain"
     GUEST_UNAVAILABLE = "guest_unavailable"
     LIVENESS_FAILED = "liveness_failed"
+    SERVICES_FAILED = "services_failed"
+    SERVICE_CHECK_FAILED = "service_check_failed"
     HELPER_OUTDATED = "helper_outdated"
     SUCCESS = "success"
 
@@ -109,6 +112,74 @@ class HealthReason(StrEnum):
     GUEST_CHANGED = "guest_changed"
 
 
+class ServiceFault(StrEnum):
+    """Why a service that worked before an update no longer counts as working."""
+
+    STOPPED = "stopped"
+    FAILED = "failed"
+    STARTING = "starting"
+    RESTARTING = "restarting"
+
+
+@dataclass(frozen=True, slots=True)
+class GuestService:
+    """Observed systemd state of one guest service."""
+
+    active_state: str
+    sub_state: str
+    restarts: int
+
+    @property
+    def working(self) -> bool:
+        """Return whether systemd reports this service as active."""
+        return self.active_state in {"active", "reloading", "refreshing"}
+
+
+@dataclass(frozen=True, slots=True)
+class BrokenService:
+    """One service that worked before an update and does not after it."""
+
+    unit: str
+    fault: ServiceFault
+
+
+def find_broken_services(
+    before: Mapping[str, GuestService],
+    after: Mapping[str, GuestService],
+    settled: Mapping[str, GuestService],
+) -> tuple[BrokenService, ...]:
+    """Return services working in ``before`` that do not work in ``settled``.
+
+    ``after`` is read right after the update and ``settled`` a while later. A
+    crash loop can look active at any single instant, so a restart counter that
+    grew between those two reads is a loop even when the last state is active.
+    The counter is not compared with ``before``: an update legitimately
+    restarts services, which resets it.
+    """
+    broken: list[BrokenService] = []
+    for unit, previous in sorted(before.items()):
+        if not previous.working:
+            continue
+        current = settled.get(unit)
+        earlier = after.get(unit)
+        if current is None:
+            fault = ServiceFault.STOPPED
+        elif current.active_state == "failed":
+            fault = ServiceFault.FAILED
+        elif current.sub_state.startswith("auto-restart") or (
+            current.restarts > (earlier.restarts if earlier is not None else 0)
+        ):
+            fault = ServiceFault.RESTARTING
+        elif current.working:
+            continue
+        elif current.active_state == "activating":
+            fault = ServiceFault.STARTING
+        else:
+            fault = ServiceFault.STOPPED
+        broken.append(BrokenService(unit, fault))
+    return tuple(broken)
+
+
 @dataclass(slots=True)
 class PackageScanError(Exception):
     """A bounded package scan failure safe to expose to Home Assistant."""
@@ -127,6 +198,7 @@ class PackageUpdateError(Exception):
 
     outcome: PackageUpdateOutcome
     message: str
+    broken_services: tuple[BrokenService, ...] = ()
 
     def __str__(self) -> str:
         """Return the bounded failure message."""
@@ -207,6 +279,7 @@ class PackageUpdateRecord:
     snapshot_name: str | None = None
     liveness: bool | None = None
     changed_package_count: int | None = None
+    broken_services: tuple[BrokenService, ...] = ()
     error_message: str | None = None
 
 
