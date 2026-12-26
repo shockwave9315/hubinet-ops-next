@@ -1,6 +1,6 @@
 # Status
 
-Status date: 2026-11-17
+Status date: 2026-12-26
 
 ## Current baseline
 
@@ -922,10 +922,17 @@ Scan All remains.
   `2026.9.1.24` raised the role but gave existing guided hosts no in-product way
   to learn they must re-run bootstrap.
 
+## Post-update service check (2026.9.1.26)
+
+- Architecture: **ACCEPTED BY OWNER on 2026-12-26**, before runtime
+  implementation; see
+  [ARCHITECTURE.md](ARCHITECTURE.md#post-update-service-check-before-snapshot-deletion-2026919126).
+- Implementation: **IN PROGRESS** on `feat/post-update-service-check`.
+
 ## Next
 
-Nothing is in progress. The A/B/C/D stage (PR #26) and everything after it are
-merged and released through `2026.9.1.25`. Open owner decisions: adopt upstream's
+The post-update service check above is in progress. The A/B/C/D stage (PR #26)
+and everything after it are merged and released through `2026.9.1.25`. Open owner decisions: adopt upstream's
 `is_granted` semantics (PVE value `0` means granted but not propagated; the fork
 treats it as denied; it does not affect guided hosts because their root ACL
 propagates, and it needs a live PVE check); the narrower `Sys.Modify` role with

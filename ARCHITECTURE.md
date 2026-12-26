@@ -8,6 +8,49 @@ provenance in [UPSTREAM.md](UPSTREAM.md).
 
 ## Accepted architecture today
 
+### Post-update service check before snapshot deletion (2026.9.1.26)
+
+On 2026-12-26, before runtime implementation, the owner accepted a service
+check inside Package Update that decides whether the safety snapshot may be
+deleted. The demonstrated need: an update of LXC 113 (`suricata` 8.0.8 ->
+8.0.9) passed dpkg sanity and `/bin/true` liveness, its snapshot was deleted
+seconds later, and Suricata was left in a restart loop that
+`systemctl --failed` did not list. Neither upstream nor the PVE API exposes
+guest service state, so this needs the existing typed helper boundary.
+
+Accepted scope:
+
+- One new read-only typed helper operation, `check_services` (helper v6,
+  protocol v1 unchanged). It runs one fixed `systemctl show` for loaded
+  `*.service` units and returns only bounded unit names, states, and restart
+  counters. No caller-controlled command, unit name, or argument exists.
+- Update reads services three times: after the exact-plan gate and before the
+  snapshot, directly after liveness, and again 60 seconds later. A service
+  counts as working before the update when systemd reports it active.
+- A service that worked before is broken when, at the last read, it is stopped
+  or absent, failed, still starting, or in a restart loop (`auto-restart`, or a
+  restart counter that grew between the two later reads). Services that did not
+  work before the update, and services that are new, are not judged.
+- When every previously working service still works, the snapshot is deleted
+  exactly as before. Otherwise Update ends `FAILED` with outcome
+  `services_failed`, the snapshot is retained, and the notification names the
+  services and explains how to restore the snapshot and what a restore loses.
+- When services cannot be read after the update, the outcome is
+  `service_check_failed` and the snapshot is retained. When they cannot be read
+  before the update, it stops before the snapshot and before any mutation.
+- There is no automatic rollback: restoring discards data written after the
+  snapshot, so it stays the operator's explicit action.
+- An older helper is handled by the existing mechanism: the Repairs issue shows
+  the release-pinned bootstrap command, and an Update attempt stops with
+  `helper_outdated` before the snapshot and any mutation. Other operations
+  supported by that helper keep working.
+
+The one-shot `skip_snapshot=True` Update runs the same check; it has no
+snapshot to retain, so it only reports the result. Autoremove is explicitly out
+of scope and keeps its current path. LXC Health is unchanged: it still performs
+no service checks and never affects snapshot deletion. This adds no monitoring,
+scheduler, persistence, rollback, or application-specific probe.
+
 ### Checkpoint A: explicit one-shot Package Update without a snapshot
 
 On 2026-10-04, before runtime implementation, the owner accepted execution
